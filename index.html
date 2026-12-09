@@ -48,11 +48,83 @@
     letter-spacing: 0.02em;
     line-height: 1.1;
   }
-  .scroll-card ruby rt, .ink-surface ruby rt {
+  .scroll-card ruby rt, .ink-surface ruby rt, .map-floating-word ruby rt {
     color: #8a4b14;
   }
   body.hide-furigana ruby rt {
     display: none;
+  }
+
+  /* Inline Japanese pronunciation speaker button beside every UI term */
+  .jp-spk {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25em;
+    height: 1.25em;
+    min-width: 16px;
+    min-height: 16px;
+    max-width: 24px;
+    max-height: 24px;
+    margin-left: 3px;
+    margin-right: 1px;
+    border-radius: 50%;
+    border: 1px solid rgba(240, 207, 123, 0.55);
+    background: rgba(201, 155, 59, 0.22);
+    color: #ffe8a8;
+    font-size: 0.68em;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    font-family: var(--font-sans);
+    font-style: normal;
+    font-weight: 400;
+    text-shadow: none;
+  }
+  .jp-spk:hover {
+    background: rgba(240, 207, 123, 0.42);
+    border-color: #fff0b8;
+    transform: scale(1.16);
+    box-shadow: 0 0 6px rgba(240, 207, 123, 0.65);
+  }
+  .jp-spk:active { transform: scale(0.95); }
+  .jp-spk.speaking {
+    background: #d48c1c !important;
+    border-color: #fff6cf !important;
+    color: #fff !important;
+    box-shadow: 0 0 10px rgba(255, 224, 130, 0.95);
+    transform: scale(1.18);
+  }
+  .scroll-card .jp-spk,
+  .map-floating-word .jp-spk,
+  .quiz-question-box .jp-spk,
+  .vocab-tile .jp-spk {
+    background: rgba(140, 90, 24, 0.16);
+    border-color: rgba(140, 90, 24, 0.55);
+    color: #6b2e12;
+  }
+  .scroll-card .jp-spk:hover,
+  .map-floating-word .jp-spk:hover,
+  .quiz-question-box .jp-spk:hover,
+  .vocab-tile .jp-spk:hover {
+    background: rgba(166, 75, 28, 0.28);
+    border-color: #8c3418;
+  }
+  .title-main .jp-spk {
+    font-size: 0.42em;
+    vertical-align: middle;
+    margin-left: 5px;
+  }
+  .cmd-tab .jp-spk,
+  .stat-label .jp-spk,
+  .officer-status .jp-spk {
+    font-size: 0.78em;
+    width: 15px;
+    height: 15px;
+    min-width: 15px;
+    min-height: 15px;
   }
 
   /* Classic KOEI / Three Kingdoms III double beveled panel */
@@ -601,14 +673,18 @@
     gap: 4px;
   }
   .cmd-tab {
-    padding: 5px 4px;
-    font-size: 12px;
+    padding: 5px 3px;
+    font-size: 11.5px;
     background: #18120c;
     border: 1px solid rgba(201,155,59,0.35);
     color: var(--text-muted);
     border-radius: 3px;
     cursor: pointer;
     text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
   }
   .cmd-tab.active {
     background: #47331e;
@@ -1147,7 +1223,7 @@
     </div>
     <div class="word-showcase">
       <div id="wm-pos" class="word-pos"></div>
-      <div id="wm-jp" class="word-jp"></div>
+      <div id="wm-jp" class="word-jp" data-no-auto-spk="1"></div>
       <div id="wm-romaji" class="word-romaji"></div>
       <div id="wm-meaning" class="word-meaning"></div>
       <div style="margin-top:10px;display:flex;justify-content:center;gap:8px;">
@@ -1159,7 +1235,7 @@
       <div id="wm-advisor-pic" class="advisor-portrait"></div>
       <div>
         <div id="wm-advisor-name" style="font-size:11px;font-weight:700;color:#8a3818;margin-bottom:2px"></div>
-        <div id="wm-example-jp" class="advisor-jp"></div>
+        <div id="wm-example-jp" class="advisor-jp" data-no-auto-spk="1"></div>
         <div id="wm-example-zh" class="advisor-zh"></div>
       </div>
     </div>
@@ -1229,7 +1305,7 @@
   <div class="modal-box tk-panel wide">
     <div class="modal-head">
       <div class="modal-title">📖 JLPT N5 <ruby>単語帳<rt>たんごちょう</rt></ruby>（學習進度與發音復習）</div>
-      <button id="btn-close-vocab" class="tk-btn sm">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
+      <button id="btn-close-vocab" class="tk-btn sm">✕ <ruby data-jp="とじる">閉<rt>と</rt></ruby>じる</button>
     </div>
     <div class="modal-body">
       <div id="vocab-stats-bar" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;background:rgba(15,11,7,0.65);padding:8px 10px;border-radius:3px;border:1px solid rgba(201,155,59,0.3);"></div>
@@ -1247,7 +1323,7 @@
     </div>
     <div id="ending-body" style="padding:18px;line-height:1.7;color:var(--text-ink);"></div>
     <div style="padding:12px 18px;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #c9a66b;">
-      <button id="btn-ending-restart" class="tk-btn primary">🔄 <ruby>新<rt>あたら</rt></ruby>しい<ruby>覇業<rt>はぎょう</rt></ruby>へ</button>
+      <button id="btn-ending-restart" class="tk-btn primary">🔄 <ruby data-jp="あたらしい">新<rt>あたら</rt></ruby>しい<ruby>覇業<rt>はぎょう</rt></ruby>へ</button>
     </div>
   </div>
 </div>
@@ -1414,16 +1490,53 @@ const SoundEngine = (() => {
     }
   }
 
-  function speakJP(text) {
-    if (!("speechSynthesis" in window)) return false;
+  let cachedJaVoice = null;
+  function pickJapaneseVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return cachedJaVoice;
+    cachedJaVoice =
+      voices.find(v => /^ja[-_]?JP$/i.test(v.lang) && /Nanami|Haruka|Google|Kyoko|O-Ren/i.test(v.name)) ||
+      voices.find(v => /^ja/i.test(v.lang)) ||
+      null;
+    return cachedJaVoice;
+  }
+  if ("speechSynthesis" in window && window.speechSynthesis.addEventListener) {
+    window.speechSynthesis.addEventListener("voiceschanged", pickJapaneseVoice);
+  }
+
+  let activeSpkEl = null;
+  function speakJP(text, triggerEl = null) {
+    if (!text) return false;
+    if (activeSpkEl) { activeSpkEl.classList.remove("speaking"); activeSpkEl = null; }
+    if (triggerEl) {
+      activeSpkEl = triggerEl;
+      triggerEl.classList.add("speaking");
+    }
+    if (!("speechSynthesis" in window)) {
+      if (triggerEl) setTimeout(() => triggerEl.classList.remove("speaking"), 450);
+      return false;
+    }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = "ja-JP";
-      u.rate = 0.9;
+      const jaVoice = pickJapaneseVoice();
+      if (jaVoice) u.voice = jaVoice;
+      u.rate = 0.92;
+      const clearActive = () => {
+        if (triggerEl) triggerEl.classList.remove("speaking");
+        if (activeSpkEl === triggerEl) activeSpkEl = null;
+      };
+      u.onend = clearActive;
+      u.onerror = clearActive;
+      setTimeout(clearActive, 4500);
       window.speechSynthesis.speak(u);
       return true;
-    } catch { return false; }
+    } catch {
+      if (triggerEl) triggerEl.classList.remove("speaking");
+      return false;
+    }
   }
 
   return {
@@ -2282,7 +2395,7 @@ function renderAll() {
 function renderTopBar() {
   const season = getSeason(G.month);
   $("date-display").innerHTML = `
-    ${G.year}<ruby>年<rt>ねん</rt></ruby>
+    ${G.year}<ruby data-jp="${G.year}ねん">年<rt>ねん</rt></ruby>
     <ruby>${MONTH_KANJI[G.month]}<rt>${MONTH_KANA[G.month]}</rt></ruby>
     <span class="season-tag ${season.cls}"><ruby>${season.name}<rt>${season.kana}</rt></ruby></span>
   `;
@@ -3410,7 +3523,7 @@ function renderBattle() {
       <button class="tk-btn sm ${B.actionMode === "attack" ? "primary" : ""}" id="ba-atk" ${sel.acted ? "disabled" : ""}>⚔️ <ruby>攻撃<rt>こうげき</rt></ruby></button>
       <button class="tk-btn sm ${B.actionMode === "fire" ? "primary" : ""}" id="ba-fire" ${sel.acted ? "disabled" : ""}>🔥 <ruby>火計<rt>かけい</rt></ruby></button>
       <button class="tk-btn sm" id="ba-inspire" ${sel.acted ? "disabled" : ""}>🥁 <ruby>鼓舞<rt>こぶ</rt></ruby></button>
-      <button class="tk-btn sm ${B.actionMode === "duel" ? "gold" : ""}" id="ba-duel" ${(sel.acted || B.duelUsed) ? "disabled" : ""}>⚡ <ruby>一騎討<rt>いっきう</rt></ruby>ち</button>
+      <button class="tk-btn sm ${B.actionMode === "duel" ? "gold" : ""}" id="ba-duel" ${(sel.acted || B.duelUsed) ? "disabled" : ""}>⚡ <ruby data-jp="いっきうち">一騎討<rt>いっきう</rt></ruby>ち</button>
       <button class="tk-btn sm emerald" id="ba-endturn">⏭️ <ruby>待機<rt>たいき</rt></ruby>/結束回合</button>
     `;
     $("ba-move").onclick = () => { B.actionMode = "move"; renderBattle(); };
@@ -4151,7 +4264,7 @@ function openVocabModal() {
     return `
       <div class="vocab-tile">
         <div class="vocab-tile-head">
-          <span class="vocab-tile-jp"><ruby>${w.jp}<rt>${w.kana}</rt></ruby></span>
+          <span class="vocab-tile-jp" data-no-auto-spk="1"><ruby>${w.jp}<rt>${w.kana}</rt></ruby></span>
           <button class="tk-btn sm" data-speak="${w.kana}" title="聽發音">🔊</button>
         </div>
         <div style="font-size:11px;color:#7a5324">${w.romaji} ・ ${w.pos}</div>
@@ -4228,8 +4341,98 @@ $("btn-ending-restart").onclick = () => {
   initTitleScreen();
 };
 
+/* =========================================================================
+   13. AUTO-INJECT SPEAKER BUTTONS BESIDE EVERY UI JAPANESE TERM (<ruby>)
+   ========================================================================= */
+function attachRubySpeakers(root = document.body) {
+  if (!root || !root.querySelectorAll) return;
+  const rubies = root.querySelectorAll("ruby");
+  rubies.forEach(ruby => {
+    if (ruby.dataset.spkAttached === "1") return;
+    if (ruby.closest("[data-no-auto-spk='1']")) return;
+    const rt = ruby.querySelector("rt");
+    const rawReading = (ruby.dataset.jp || (rt ? rt.textContent : "") || "").trim();
+    if (!rawReading) return;
+    const reading = rawReading.replace(/・/g, "、");
+    ruby.dataset.spkAttached = "1";
+
+    const spk = document.createElement("span");
+    spk.className = "jp-spk";
+    spk.setAttribute("role", "button");
+    spk.setAttribute("tabindex", "0");
+    spk.setAttribute("aria-label", `朗讀日語：${reading}`);
+    spk.title = `點擊聽日文讀音：${reading}`;
+    spk.dataset.jpSpeak = reading;
+    spk.textContent = "🔊";
+
+    // Insert right after the <ruby> element (and after trailing okurigana when data-jp is explicitly set)
+    if (ruby.parentNode) {
+      let refNode = ruby.nextSibling;
+      if (ruby.dataset.jp && refNode && refNode.nodeType === 3) {
+        const m = refNode.nodeValue.match(/^[\u3040-\u309F]+/);
+        if (m) {
+          const rest = refNode.splitText(m[0].length);
+          refNode = rest;
+        }
+      }
+      ruby.parentNode.insertBefore(spk, refNode);
+    }
+  });
+}
+
+// Capture-phase delegation: clicking any .jp-spk speaks Japanese WITHOUT triggering parent buttons/cards
+document.addEventListener("pointerdown", (e) => {
+  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  if (spk) { e.stopPropagation(); }
+}, true);
+
+document.addEventListener("mousedown", (e) => {
+  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  if (spk) { e.stopPropagation(); }
+}, true);
+
+document.addEventListener("click", (e) => {
+  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  if (!spk) return;
+  e.preventDefault();
+  e.stopPropagation();
+  e.stopImmediatePropagation();
+  const reading = spk.dataset.jpSpeak;
+  if (!SoundEngine.speakJP(reading, spk)) {
+    showToast(`🔊 ${reading}（此瀏覽器未啟用日語語音合成）`);
+  }
+}, true);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  if (!spk) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const reading = spk.dataset.jpSpeak;
+  if (!SoundEngine.speakJP(reading, spk)) {
+    showToast(`🔊 ${reading}（此瀏覽器未啟用日語語音合成）`);
+  }
+}, true);
+
+// Automatically attach speaker buttons whenever dynamic UI panels/modals render
+const rubyObserver = new MutationObserver((mutations) => {
+  for (const m of mutations) {
+    if (m.addedNodes && m.addedNodes.length > 0) {
+      m.addedNodes.forEach(node => {
+        if (node.nodeType === 1) {
+          if (node.tagName === "RUBY") attachRubySpeakers(node.parentNode || document.body);
+          else if (node.querySelector && node.querySelector("ruby")) attachRubySpeakers(node);
+        }
+      });
+    }
+  }
+});
+rubyObserver.observe(document.body, { childList: true, subtree: true });
+
 // Bootstrap Title Screen
 initTitleScreen();
+attachRubySpeakers(document.body);
 })();
 </script>
 </body>
