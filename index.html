@@ -508,7 +508,7 @@
 
   /* Chronology / Log Strip */
   #log-panel {
-    height: 116px;
+    height: 152px;
     flex-shrink: 0;
     padding: 7px 10px;
     display: flex;
@@ -525,17 +525,38 @@
     flex: 1;
     overflow-y: auto;
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.45;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 5px;
+    padding-right: 3px;
   }
-  .log-entry { color: #e2d5bd; }
+  .log-entry {
+    color: #e2d5bd;
+    padding-bottom: 4px;
+    border-bottom: 1px dashed rgba(201,155,59,0.18);
+  }
+  .log-entry:last-child { border-bottom: none; padding-bottom: 0; }
   .log-entry .log-date { color: #c99b3b; font-size: 11px; margin-right: 5px; }
   .log-entry.good { color: #9be8b8; }
   .log-entry.warn { color: #ffd17a; }
   .log-entry.battle { color: #ff9c8f; }
   .log-entry.n5 { color: #b7e2ff; }
+  .log-jp-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    padding-left: 10px;
+    font-size: 11.5px;
+    color: #f3e2bc;
+    line-height: 1.6;
+  }
+  .log-jp-row .jp-spk {
+    width: 18px; height: 18px; min-width: 18px; min-height: 18px;
+    font-size: 10px; margin: 0;
+  }
+  .log-jp-text { flex: 1; }
 
   /* Right Inspector & Command Column */
   #inspector-panel {
@@ -2378,9 +2399,20 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-function addLog(text, type = "") {
+function extractSpeakFromRubyHtml(html) {
+  if (!html) return "";
+  return String(html)
+    .replace(/<ruby[^>]*>[\s\S]*?<rt[^>]*>([\s\S]*?)<\/rt>[\s\S]*?<\/ruby>/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/・/g, "、")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function addLog(text, type = "", jp = "", jpSpeak = "") {
   if (!G) return;
-  G.logs.unshift({ date: `${G.year}年${G.month}月`, text, type });
+  const speak = jpSpeak || extractSpeakFromRubyHtml(jp);
+  G.logs.unshift({ date: `${G.year}年${G.month}月`, text, type, jp, jpSpeak: speak });
   if (G.logs.length > 60) G.logs.pop();
   renderLogs();
 }
@@ -2576,8 +2608,17 @@ function startNewGame() {
   };
 
   const pRuler = OFFICER_MAP[rulers[G.playerFaction]];
-  addLog(`西元${G.year}年，${pRuler.name}於${cities[startCityId].name}舉兵，目標統一天下！`, "good");
-  addLog(`提示：每月可點擊「私塾」挑戰日語 N5 測驗賺取軍資金！`, "n5");
+  const startC = cities[startCityId];
+  addLog(
+    `西元${G.year}年，${pRuler.name}於${startC.name}舉兵，目標統一天下！`,
+    "good",
+    `<ruby>${pRuler.name}<rt>${pRuler.kana}</rt></ruby>は <ruby>${startC.name}<rt>${startC.kana}</rt></ruby>で <ruby>挙兵<rt>きょへい</rt></ruby>しました。<ruby>天下統一<rt>てんかとういつ</rt></ruby>を めざします！`
+  );
+  addLog(
+    `提示：每月可點擊「私塾」挑戰日語 N5 測驗賺取軍資金！`,
+    "n5",
+    `<ruby>毎月<rt>まいつき</rt></ruby> <ruby>私塾<rt>しじゅく</rt></ruby>で <ruby>日本語<rt>にほんご</rt></ruby>を <ruby>勉強<rt>べんきょう</rt></ruby>して、<ruby>軍資金<rt>ぐんしきん</rt></ruby>を もらいましょう！`
+  );
 
   $("title-screen").classList.add("hidden");
   $("game-app").classList.remove("hidden");
@@ -2662,9 +2703,16 @@ function renderFloatingWordCard() {
 
 function renderLogs() {
   const list = $("log-list");
-  list.innerHTML = G.logs.slice(0, 30).map(l =>
-    `<div class="log-entry ${l.type}"><span class="log-date">[${l.date}]</span>${l.text}</div>`
-  ).join("");
+  list.innerHTML = G.logs.slice(0, 30).map(l => {
+    const speakAttr = (l.jpSpeak || extractSpeakFromRubyHtml(l.jp || "")).replace(/"/g, "&quot;");
+    const jpBlock = l.jp
+      ? `<div class="log-jp-row">
+           <span class="jp-spk" role="button" tabindex="0" data-jp-speak="${speakAttr}" title="點擊聽整句日語朗讀">🔊</span>
+           <span class="log-jp-text" data-no-auto-spk="1">${l.jp}</span>
+         </div>`
+      : "";
+    return `<div class="log-entry ${l.type}"><div><span class="log-date">[${l.date}]</span>${l.text}</div>${jpBlock}</div>`;
+  }).join("");
 }
 
 function renderMap() {
@@ -3026,13 +3074,13 @@ function openDomesticAction(type) {
   if (ready.length === 0) { showToast("此城本月已無可行動的武將！"); return; }
 
   const meta = {
-    farm:   { short: "開墾", title: "🌾 <ruby>開墾<rt>かいこん</rt></ruby>（農業開発）", cost: 100, stat: "pol", statName: "政治", field: "farm", desc: "提升農業值，增加7月與10月兵糧收成。" },
-    comm:   { short: "商業", title: "🏮 <ruby>商業<rt>しょうぎょう</rt></ruby>（商業振興）", cost: 100, stat: "pol", statName: "政治", field: "comm", desc: "提升商業值，增加每季資金稅收。" },
-    flood:  { short: "治水", title: "🌊 <ruby>治水<rt>ちすい</rt></ruby>（河川治水）", cost: 100, stat: "pol", statName: "政治", field: "flood", desc: "提升治水值，預防夏秋水災並微幅增產。" },
-    patrol: { short: "巡察", title: "📜 <ruby>巡察<rt>じゅんさつ</rt></ruby>（民心安定）", cost: 80,  stat: "cha", statName: "魅力", field: "loyalty", desc: "提升民忠，防止暴動並增加徵兵效率。" },
-    train:  { short: "訓練", title: "⚔️ <ruby>訓練<rt>くんれん</rt></ruby>（軍隊訓練）", cost: 50,  stat: "lead", statName: "統率", field: "train", desc: "提升部隊訓練度，顯著增強戰場攻防力！" },
-    search: { short: "探索", title: "🔍 <ruby>探索<rt>たんさく</rt></ruby>（人材・宝物探索）", cost: 50, stat: "int", statName: "知力", field: null, desc: "派出高智謀武將巡訪境內，尋找在野賢才或軍資金！" },
-    rest:   { short: "休養", title: "🍵 <ruby>休養<rt>きゅうよう</rt></ruby>（城内休養）", cost: 0, stat: "cha", statName: "魅力", field: "loyalty", desc: "不花費軍資金，讓武將休養並微幅安定民心。" }
+    farm:   { short: "開墾", kana: "かいこん", title: "🌾 <ruby>開墾<rt>かいこん</rt></ruby>（農業開発）", cost: 100, stat: "pol", statName: "政治", field: "farm", desc: "提升農業值，增加7月與10月兵糧收成。" },
+    comm:   { short: "商業", kana: "しょうぎょう", title: "🏮 <ruby>商業<rt>しょうぎょう</rt></ruby>（商業振興）", cost: 100, stat: "pol", statName: "政治", field: "comm", desc: "提升商業值，增加每季資金稅收。" },
+    flood:  { short: "治水", kana: "ちすい", title: "🌊 <ruby>治水<rt>ちすい</rt></ruby>（河川治水）", cost: 100, stat: "pol", statName: "政治", field: "flood", desc: "提升治水值，預防夏秋水災並微幅增產。" },
+    patrol: { short: "巡察", kana: "じゅんさつ", title: "📜 <ruby>巡察<rt>じゅんさつ</rt></ruby>（民心安定）", cost: 80,  stat: "cha", statName: "魅力", field: "loyalty", desc: "提升民忠，防止暴動並增加徵兵效率。" },
+    train:  { short: "訓練", kana: "くんれん", title: "⚔️ <ruby>訓練<rt>くんれん</rt></ruby>（軍隊訓練）", cost: 50,  stat: "lead", statName: "統率", field: "train", desc: "提升部隊訓練度，顯著增強戰場攻防力！" },
+    search: { short: "探索", kana: "たんさく", title: "🔍 <ruby>探索<rt>たんさく</rt></ruby>（人材・宝物探索）", cost: 50, stat: "int", statName: "知力", field: null, desc: "派出高智謀武將巡訪境內，尋找在野賢才或軍資金！" },
+    rest:   { short: "休養", kana: "きゅうよう", title: "🍵 <ruby>休養<rt>きゅうよう</rt></ruby>（城内休養）", cost: 0, stat: "cha", statName: "魅力", field: "loyalty", desc: "不花費軍資金，讓武將休養並微幅安定民心。" }
   }[type];
 
   if (meta.field && c[meta.field] >= 100) { showToast(`此城的${meta.short}相關數值已達上限 100！`); return; }
@@ -3079,19 +3127,31 @@ function openDomesticAction(type) {
         if (frees.length > 0 && roll > 58) {
           const found = frees[0];
           SoundEngine.sfx("word");
-          addLog(`🔍 ${o.name}於${c.name}尋訪到在野名士「${found.name}」！可使用「登用」延攬。`, "good");
+          addLog(
+            `🔍 ${o.name}於${c.name}尋訪到在野名士「${found.name}」！可使用「登用」延攬。`,
+            "good",
+            `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>${c.name}<rt>${c.kana}</rt></ruby>で <ruby>${found.name}<rt>${found.kana}</rt></ruby>を <ruby>見<rt>み</rt></ruby>つけました！`
+          );
           showToast(`🔍 發現了在野武將：${found.name}！`);
         } else if (roll > 65) {
           const bonusGold = randInt(180, 360);
           c.gold += bonusGold;
           SoundEngine.sfx("coin");
-          addLog(`🔍 ${o.name}探索${c.name}境內，獲得地方豪族贊助軍資金 ${bonusGold}！`, "good");
+          addLog(
+            `🔍 ${o.name}探索${c.name}境內，獲得地方豪族贊助軍資金 ${bonusGold}！`,
+            "good",
+            `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>${c.name}<rt>${c.kana}</rt></ruby>で お<ruby>金<rt>かね</rt></ruby>を ${bonusGold} もらいました！`
+          );
           showToast(`💰 獲得地方贊助金 +${bonusGold}！`);
         } else {
           const bonusRice = randInt(200, 420);
           c.rice += bonusRice;
           SoundEngine.sfx("coin");
-          addLog(`🔍 ${o.name}巡視鄉野，徵集到額外兵糧 ${bonusRice}。`, "good");
+          addLog(
+            `🔍 ${o.name}巡視鄉野，徵集到額外兵糧 ${bonusRice}。`,
+            "good",
+            `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>兵糧<rt>ひょうろう</rt></ruby>を ${bonusRice} <ruby>集<rt>あつ</rt></ruby>めました。`
+          );
           showToast(`🌾 獲得額外兵糧 +${bonusRice}！`);
         }
       } else {
@@ -3100,7 +3160,11 @@ function openDomesticAction(type) {
         const before = c[meta.field];
         c[meta.field] = clamp(c[meta.field] + gain, 0, 100);
         SoundEngine.sfx("coin");
-        addLog(`${o.name}在${c.name}執行「${meta.short}」，數值 ${before} → ${c[meta.field]}！`, "good");
+        addLog(
+          `${o.name}在${c.name}執行「${meta.short}」，數值 ${before} → ${c[meta.field]}！`,
+          "good",
+          `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>${c.name}<rt>${c.kana}</rt></ruby>で <ruby>${meta.short}<rt>${meta.kana}</rt></ruby>しました！`
+        );
         showToast(`✓ 執行成功！數值提升至 ${c[meta.field]}`);
       }
       closePicker();
@@ -3161,7 +3225,11 @@ function openDraftModal() {
       c.train = Math.max(30, Math.round((c.train * (c.troops - amount) + 40 * amount) / c.troops));
       o.acted = true;
       SoundEngine.sfx("drum");
-      addLog(`🛡️ ${o.name}於${c.name}募集新兵 ${amount.toLocaleString()} 人！`, "good");
+      addLog(
+        `🛡️ ${o.name}於${c.name}募集新兵 ${amount.toLocaleString()} 人！`,
+        "good",
+        `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>${c.name}<rt>${c.kana}</rt></ruby>で <ruby>新<rt>あたら</rt></ruby>しい <ruby>兵士<rt>へいし</rt></ruby>を <ruby>集<rt>あつ</rt></ruby>めました！`
+      );
       closePicker();
       renderAll();
     };
@@ -3225,11 +3293,19 @@ function openRecruitModal() {
         tgt.loyalty = 86;
         tgt.acted = false;
         SoundEngine.sfx("victory");
-        addLog(`🎉 ${rec.name}三顧茅廬，成功登用名將「${tgt.name}」加入我軍！`, "good");
+        addLog(
+          `🎉 ${rec.name}三顧茅廬，成功登用名將「${tgt.name}」加入我軍！`,
+          "good",
+          `<ruby>${tgt.name}<rt>${tgt.kana}</rt></ruby>が <ruby>仲間<rt>なかま</rt></ruby>に なりました！`
+        );
         showToast(`🎉 成功登用「${tgt.name}」！`);
       } else {
         SoundEngine.sfx("wrong");
-        addLog(`${rec.name}前去拜訪${tgt.name}，但對方暫時婉拒了。`, "warn");
+        addLog(
+          `${rec.name}前去拜訪${tgt.name}，但對方暫時婉拒了。`,
+          "warn",
+          `<ruby>${tgt.name}<rt>${tgt.kana}</rt></ruby>は まだ <ruby>来<rt>き</rt></ruby>ませんでした。`
+        );
         showToast(`${tgt.name}暫時婉拒了，下月再試！`);
       }
       closePicker();
@@ -3270,7 +3346,11 @@ function openRewardModal() {
       c.gold -= 100;
       o.loyalty = clamp(o.loyalty + 12, 0, 100);
       SoundEngine.sfx("coin");
-      addLog(`🎁 賞賜${o.name}金100，忠誠度提升至 ${o.loyalty}！`, "good");
+      addLog(
+        `🎁 賞賜${o.name}金100，忠誠度提升至 ${o.loyalty}！`,
+        "good",
+        `<ruby>${o.name}<rt>${o.kana}</rt></ruby>に <ruby>褒美<rt>ほうび</rt></ruby>を あげました。<ruby>喜<rt>よろこ</rt></ruby>んでいます！`
+      );
       closePicker();
       renderAll();
     };
@@ -3286,12 +3366,20 @@ function tradeRice(dir) {
     if (c.gold < goldAmt) { showToast(`資金不足（需金 ${goldAmt}）`); return; }
     c.gold -= goldAmt; c.rice += riceAmt;
     SoundEngine.sfx("coin");
-    addLog(`🌾 在${c.name}市場以金 ${goldAmt} 購入兵糧 ${riceAmt}。`, "good");
+    addLog(
+      `🌾 在${c.name}市場以金 ${goldAmt} 購入兵糧 ${riceAmt}。`,
+      "good",
+      `<ruby>${c.name}<rt>${c.kana}</rt></ruby>の <ruby>市場<rt>いちば</rt></ruby>で <ruby>米<rt>こめ</rt></ruby>を <ruby>買<rt>か</rt></ruby>いました。`
+    );
   } else {
     if (c.rice < riceAmt) { showToast(`兵糧不足（需糧 ${riceAmt}）`); return; }
     c.rice -= riceAmt; c.gold += goldAmt;
     SoundEngine.sfx("coin");
-    addLog(`💰 在${c.name}市場出售兵糧 ${riceAmt}，換得資金 ${goldAmt}。`, "good");
+    addLog(
+      `💰 在${c.name}市場出售兵糧 ${riceAmt}，換得資金 ${goldAmt}。`,
+      "good",
+      `<ruby>${c.name}<rt>${c.kana}</rt></ruby>の <ruby>市場<rt>いちば</rt></ruby>で <ruby>米<rt>こめ</rt></ruby>を <ruby>売<rt>う</rt></ruby>りました。`
+    );
   }
   renderAll();
 }
@@ -3331,15 +3419,24 @@ function openAllianceModal() {
       c.gold -= 300;
       ready[0].acted = true;
       const prob = clamp(50 + (ready[0].cha - 65) * 0.8, 35, 92);
-      const rName = OFFICER_MAP[G.rulers[targetFac]].name;
+      const rObj = OFFICER_MAP[G.rulers[targetFac]];
+      const rName = rObj.name;
       if (Math.random() * 100 <= prob) {
         setAlliance(G.playerFaction, targetFac, 12);
         SoundEngine.sfx("victory");
-        addLog(`🤝 ${ready[0].name}出使成功！與${rName}軍締結 12 個月同盟！`, "good");
+        addLog(
+          `🤝 ${ready[0].name}出使成功！與${rName}軍締結 12 個月同盟！`,
+          "good",
+          `<ruby>${rObj.name}<rt>${rObj.kana}</rt></ruby>と <ruby>同盟<rt>どうめい</rt></ruby>を <ruby>結<rt>むす</rt></ruby>びました！`
+        );
         showToast(`🤝 與${rName}軍締結同盟成功！`);
       } else {
         SoundEngine.sfx("wrong");
-        addLog(`${rName}婉拒了我軍的同盟提議。`, "warn");
+        addLog(
+          `${rName}婉拒了我軍的同盟提議。`,
+          "warn",
+          `<ruby>${rObj.name}<rt>${rObj.kana}</rt></ruby>は <ruby>同盟<rt>どうめい</rt></ruby>を <ruby>断<rt>ことわ</rt></ruby>りました。`
+        );
         showToast(`${rName}婉拒了同盟提議。`);
       }
       closePicker();
@@ -3423,7 +3520,11 @@ function openTransportModal(fromId, toId) {
       o.acted = true;
       if (moveOfficer) o.cityId = toId;
       SoundEngine.sfx("coin");
-      addLog(`🐎 ${o.name}自${from.name}輸送金${sendGold}、糧${sendRice}、兵${sendTroops}至${to.name}${moveOfficer ? "並留駐當地" : ""}。`, "good");
+      addLog(
+        `🐎 ${o.name}自${from.name}輸送金${sendGold}、糧${sendRice}、兵${sendTroops}至${to.name}${moveOfficer ? "並留駐當地" : ""}。`,
+        "good",
+        `<ruby>${o.name}<rt>${o.kana}</rt></ruby>は <ruby>${from.name}<rt>${from.kana}</rt></ruby>から <ruby>${to.name}<rt>${to.kana}</rt></ruby>へ <ruby>輸送<rt>ゆそう</rt></ruby>しました。`
+      );
       closePicker();
       renderAll();
     };
@@ -3990,7 +4091,11 @@ function finishBattle(winnerSide, reason) {
     if (B.attackerFaction === G.playerFaction) {
       G.battlesWon++;
       SoundEngine.sfx("victory");
-      addLog(`🏆 我軍攻陷「${target.name}」！${reason}`, "good");
+      addLog(
+        `🏆 我軍攻陷「${target.name}」！${reason}`,
+        "good",
+        `<ruby>戦<rt>いくさ</rt></ruby>に <ruby>勝<rt>か</rt></ruby>ちました！<ruby>${target.name}<rt>${target.kana}</rt></ruby>を <ruby>取<rt>と</rt></ruby>りました！`
+      );
       showToast(`🏆 勝利！成功佔領「${target.name}」！`);
       G.selectedCityId = target.id;
       if (captured.length > 0) {
@@ -3998,19 +4103,31 @@ function finishBattle(winnerSide, reason) {
       }
     } else {
       SoundEngine.sfx("wrong");
-      addLog(`⚠️ 悲報！「${target.name}」被敵軍攻陷了！`, "battle");
+      addLog(
+        `⚠️ 悲報！「${target.name}」被敵軍攻陷了！`,
+        "battle",
+        `<ruby>敵<rt>てき</rt></ruby>が <ruby>${target.name}<rt>${target.kana}</rt></ruby>を <ruby>取<rt>と</rt></ruby>りました！`
+      );
     }
   } else {
     target.troops = Math.max(150, defRemain);
     if (from && attRemain > 0) from.troops += Math.round(attRemain * 0.7);
     if (B.playerIsAttacker) {
       SoundEngine.sfx("wrong");
-      addLog(`🏳️ 攻打「${target.name}」受挫，殘兵退回${from ? from.name : "本陣"}。`, "battle");
+      addLog(
+        `🏳️ 攻打「${target.name}」受挫，殘兵退回${from ? from.name : "本陣"}。`,
+        "battle",
+        `<ruby>${target.name}<rt>${target.kana}</rt></ruby>から <ruby>撤退<rt>てったい</rt></ruby>しました。`
+      );
       showToast("戰敗撤退，重整軍備再戰！");
     } else {
       G.battlesWon++;
       SoundEngine.sfx("victory");
-      addLog(`🛡️ 我軍成功擊退進犯「${target.name}」的敵軍！`, "good");
+      addLog(
+        `🛡️ 我軍成功擊退進犯「${target.name}」的敵軍！`,
+        "good",
+        `<ruby>${target.name}<rt>${target.kana}</rt></ruby>を <ruby>守<rt>まも</rt></ruby>りました！`
+      );
       showToast(`🛡️ 防守成功！「${target.name}」安然無恙！`);
     }
   }
@@ -4045,7 +4162,11 @@ function promptCapturedOfficers(list) {
     o.loyalty = 82;
     o.acted = true;
     SoundEngine.sfx("victory");
-    addLog(`🤝 成功勸降名將「${o.name}」歸順我軍！`, "good");
+    addLog(
+      `🤝 成功勸降名將「${o.name}」歸順我軍！`,
+      "good",
+      `<ruby>${o.name}<rt>${o.kana}</rt></ruby>が <ruby>味方<rt>みかた</rt></ruby>に なりました！`
+    );
     closePicker();
     if (list.length > 1) promptCapturedOfficers(list.slice(1));
     else renderAll();
@@ -4116,13 +4237,18 @@ function endTurn() {
             // Quick AI vs AI/Neutral resolution
             const attPow = send * (0.9 + Math.random() * 0.3);
             const defPow = tgt.troops * 1.05;
-            const rName = OFFICER_MAP[G.rulers[fac]].name;
+            const rObj = OFFICER_MAP[G.rulers[fac]];
+            const rName = rObj.name;
             if (attPow > defPow) {
               const oldOwner = tgt.owner;
               tgt.owner = fac;
               tgt.troops = Math.max(400, Math.round(send - tgt.troops * 0.55));
               offs[0].cityId = tgt.id;
-              addLog(`🔥 ${rName}軍出兵攻陷了「${tgt.name}」！`, "battle");
+              addLog(
+                `🔥 ${rName}軍出兵攻陷了「${tgt.name}」！`,
+                "battle",
+                `<ruby>${rObj.name}<rt>${rObj.kana}</rt></ruby>が <ruby>${tgt.name}<rt>${tgt.kana}</rt></ruby>を <ruby>取<rt>と</rt></ruby>りました！`
+              );
               // Move displaced AI officers
               if (oldOwner) {
                 const remainCities = getFactionCities(oldOwner);
@@ -4133,7 +4259,11 @@ function endTurn() {
               }
             } else {
               tgt.troops = Math.max(300, Math.round(tgt.troops - send * 0.45));
-              addLog(`🛡️ ${rName}軍進攻「${tgt.name}」，但遭到守軍擊退。`, "warn");
+              addLog(
+                `🛡️ ${rName}軍進攻「${tgt.name}」，但遭到守軍擊退。`,
+                "warn",
+                `<ruby>${tgt.name}<rt>${tgt.kana}</rt></ruby>は <ruby>${rObj.name}<rt>${rObj.kana}</rt></ruby>を <ruby>防<rt>ふせ</rt></ruby>ぎました。`
+              );
             }
           }
         }
@@ -4169,7 +4299,11 @@ function endTurn() {
     c.rice = Math.max(0, c.rice - upkeep);
     if (c.rice === 0 && c.troops > 400) {
       c.troops = Math.max(400, Math.round(c.troops * 0.92));
-      if (c.owner === G.playerFaction) addLog(`⚠️ 「${c.name}」兵糧耗盡，出現逃兵！`, "battle");
+      if (c.owner === G.playerFaction) addLog(
+        `⚠️ 「${c.name}」兵糧耗盡，出現逃兵！`,
+        "battle",
+        `<ruby>${c.name}<rt>${c.kana}</rt></ruby>の <ruby>米<rt>こめ</rt></ruby>が なくなりました！`
+      );
     }
 
     if (isTaxMonth) {
@@ -4182,7 +4316,11 @@ function endTurn() {
       let mult = 1.0;
       if (G.month === 7 && c.flood < 50 && Math.random() < 0.3) {
         mult = 0.65;
-        if (c.owner === G.playerFaction) addLog(`🌊 「${c.name}」治水不足發生水災，糧食減產！`, "warn");
+        if (c.owner === G.playerFaction) addLog(
+          `🌊 「${c.name}」治水不足發生水災，糧食減產！`,
+          "warn",
+          `<ruby>${c.name}<rt>${c.kana}</rt></ruby>で <ruby>大雨<rt>おおあめ</rt></ruby>が <ruby>降<rt>ふ</rt></ruby>りました。`
+        );
       }
       const harvest = Math.round((450 + c.farm * 22 * (0.7 + c.flood / 250)) * mult);
       c.rice += harvest;
@@ -4190,8 +4328,16 @@ function endTurn() {
     }
   });
 
-  if (pTaxTotal > 0) addLog(`💰 季度稅收：我軍各城共徵得資金 +${pTaxTotal.toLocaleString()}！`, "good");
-  if (pHarvestTotal > 0) addLog(`🌾 豐收季節：我軍各城共收穫兵糧 +${pHarvestTotal.toLocaleString()}！`, "good");
+  if (pTaxTotal > 0) addLog(
+    `💰 季度稅收：我軍各城共徵得資金 +${pTaxTotal.toLocaleString()}！`,
+    "good",
+    `<ruby>町<rt>まち</rt></ruby>から お<ruby>金<rt>かね</rt></ruby>が たくさん <ruby>入<rt>はい</rt></ruby>りました！`
+  );
+  if (pHarvestTotal > 0) addLog(
+    `🌾 豐收季節：我軍各城共收穫兵糧 +${pHarvestTotal.toLocaleString()}！`,
+    "good",
+    `<ruby>米<rt>こめ</rt></ruby>が たくさん とれました！`
+  );
 
   // 4. Pick Next Monthly 『今月の言葉』 N5 Word
   const nextWordId = G.wordOrder[(G.turn - 1) % G.wordOrder.length];
@@ -4202,9 +4348,14 @@ function endTurn() {
   if (checkCampaignEnd()) return;
 
   if (pendingDefense) {
-    const attRuler = OFFICER_MAP[G.rulers[pendingDefense.attackerFaction]].name;
+    const attObj = OFFICER_MAP[G.rulers[pendingDefense.attackerFaction]];
+    const attRuler = attObj.name;
     const tgtCity = getCity(pendingDefense.targetCityId);
-    addLog(`🚨 緊急軍報！${attRuler}軍大舉進犯我方「${tgtCity.name}」！`, "battle");
+    addLog(
+      `🚨 緊急軍報！${attRuler}軍大舉進犯我方「${tgtCity.name}」！`,
+      "battle",
+      `<ruby>${attObj.name}<rt>${attObj.kana}</rt></ruby>が <ruby>${tgtCity.name}<rt>${tgtCity.kana}</rt></ruby>へ <ruby>攻<rt>せ</rt></ruby>めて <ruby>来<rt>き</rt></ruby>ました！`
+    );
     startTacticalBattle(pendingDefense);
   } else {
     openMonthlyWordModal();
@@ -4375,7 +4526,11 @@ function renderQuiz() {
       G.quizStats.goldEarned += goldReward;
       G.quizStats.sessions++;
       SoundEngine.sfx(Q.correct >= 3 ? "victory" : "coin");
-      addLog(`🏯 私塾月考答對 ${Q.correct}/5 題！${c.name}獲得軍資金 +${goldReward}、兵糧 +${riceReward}！`, "n5");
+      addLog(
+        `🏯 私塾月考答對 ${Q.correct}/5 題！${c.name}獲得軍資金 +${goldReward}、兵糧 +${riceReward}！`,
+        "n5",
+        `<ruby>私塾<rt>しじゅく</rt></ruby>の <ruby>試験<rt>しけん</rt></ruby>が <ruby>終<rt>お</rt></ruby>わりました！<ruby>軍資金<rt>ぐんしきん</rt></ruby>を もらいました！`
+      );
       renderAll();
     }
 
