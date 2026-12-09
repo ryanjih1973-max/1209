@@ -1491,51 +1491,285 @@ const SoundEngine = (() => {
   }
 
   let cachedJaVoice = null;
+  let voicesLoaded = false;
   function pickJapaneseVoice() {
     if (!("speechSynthesis" in window)) return null;
     const voices = window.speechSynthesis.getVoices() || [];
     if (!voices.length) return cachedJaVoice;
+    voicesLoaded = true;
     cachedJaVoice =
-      voices.find(v => /^ja[-_]?JP$/i.test(v.lang) && /Nanami|Haruka|Google|Kyoko|O-Ren/i.test(v.name)) ||
+      voices.find(v => /^ja[-_]?JP$/i.test(v.lang) && /Nanami|Keita|Google|Haruka|Ayumi|Ichiro|Kyoko|O-Ren/i.test(v.name)) ||
       voices.find(v => /^ja/i.test(v.lang)) ||
       null;
     return cachedJaVoice;
   }
-  if ("speechSynthesis" in window && window.speechSynthesis.addEventListener) {
-    window.speechSynthesis.addEventListener("voiceschanged", pickJapaneseVoice);
+  if ("speechSynthesis" in window) {
+    pickJapaneseVoice();
+    if (window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener("voiceschanged", pickJapaneseVoice);
+    }
+  }
+
+  // Pure Web Audio API Japanese Kana Formant Synthesizer (Zero-asset offline fallback when OS has no ja-JP voice)
+  const VOWEL_FORMANTS = {
+    a: [780, 1280, 2600],
+    i: [310, 2320, 3050],
+    u: [350, 1180, 2400],
+    e: [500, 1950, 2650],
+    o: [480, 920,  2500],
+    n: [260, 1100, 2200]
+  };
+  const KANA_MAP = {
+    "あ":"a","い":"i","う":"u","え":"e","お":"o",
+    "か":"ka","き":"ki","く":"ku","け":"ke","こ":"ko",
+    "さ":"sa","し":"shi","す":"su","せ":"se","そ":"so",
+    "た":"ta","ち":"chi","つ":"tsu","て":"te","と":"to",
+    "な":"na","に":"ni","ぬ":"nu","ね":"ne","の":"no",
+    "は":"ha","ひ":"hi","ふ":"fu","へ":"he","ほ":"ho",
+    "ま":"ma","み":"mi","む":"mu","め":"me","も":"mo",
+    "や":"ya","ゆ":"yu","よ":"yo",
+    "ら":"ra","り":"ri","る":"ru","れ":"re","ろ":"ro",
+    "わ":"wa","を":"o","ん":"n",
+    "が":"ga","ぎ":"gi","ぐ":"gu","げ":"ge","ご":"go",
+    "ざ":"za","じ":"ji","ず":"zu","ぜ":"ze","ぞ":"zo",
+    "だ":"da","ぢ":"ji","づ":"zu","で":"de","ど":"do",
+    "ば":"ba","び":"bi","ぶ":"bu","べ":"be","ぼ":"bo",
+    "ぱ":"pa","ぴ":"pi","ぷ":"pu","ぺ":"pe","ぽ":"po",
+    "ぁ":"a","ぃ":"i","ぅ":"u","ぇ":"e","ぉ":"o","ゃ":"ya","ゅ":"yu","ょ":"yo"
+  };
+  const DIGIT_KANA = { "0":"ぜろ","1":"いち","2":"に","3":"さん","4":"よん","5":"ご","6":"ろく","7":"なな","8":"はち","9":"きゅう" };
+
+  let noiseBuf = null;
+  function getNoiseBuffer(c) {
+    if (noiseBuf && noiseBuf.sampleRate === c.sampleRate) return noiseBuf;
+    const len = Math.floor(c.sampleRate * 0.2);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    noiseBuf = buf;
+    return buf;
+  }
+
+  function parseKanaMorae(text) {
+    // Convert katakana to hiragana & digits to kana
+    let s = String(text).replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    s = s.replace(/[0-9]/g, d => DIGIT_KANA[d] || "");
+    const morae = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "、" || ch === "。" || ch === " " || ch === "　" || ch === "・") {
+        morae.push({ pause: 0.12 });
+        continue;
+      }
+      if (ch === "っ") {
+        morae.push({ pause: 0.085 });
+        continue;
+      }
+      if (ch === "ー") {
+        if (morae.length > 0 && morae[morae.length - 1].v) {
+          morae.push({ c: "", v: morae[morae.length - 1].v, dur: 0.13 });
+        }
+        continue;
+      }
+      const next = s[i + 1];
+      if (next && (next === "ゃ" || next === "ゅ" || next === "ょ") && KANA_MAP[ch]) {
+        const base = KANA_MAP[ch];
+        const cons = base.slice(0, -1);
+        const v = next === "ゃ" ? "a" : next === "ゅ" ? "u" : "o";
+        morae.push({ c: cons || "y", v, glideI: true, dur: 0.15 });
+        i++;
+        continue;
+      }
+      const rom = KANA_MAP[ch];
+      if (!rom) continue;
+      if (rom === "n") {
+        morae.push({ c: "", v: "n", dur: 0.13 });
+      } else {
+        const v = rom.slice(-1);
+        const cons = rom.slice(0, -1);
+        morae.push({ c: cons, v, dur: 0.14 });
+      }
+    }
+    return morae;
+  }
+
+  function synthKanaFallback(text, onDone) {
+    const c = ensureCtx();
+    if (!c) { if (onDone) onDone(); return false; }
+    const morae = parseKanaMorae(text);
+    if (morae.length === 0) { if (onDone) onDone(); return false; }
+
+    let t = c.currentTime + 0.02;
+    const totalCount = morae.filter(m => !m.pause).length;
+    let idx = 0;
+
+    morae.forEach(m => {
+      if (m.pause) { t += m.pause; return; }
+      const dur = m.dur || 0.14;
+      const fm = VOWEL_FORMANTS[m.v] || VOWEL_FORMANTS.a;
+      const pitch = idx === 0 ? 205 : (idx === totalCount - 1 && totalCount > 1 ? 182 : 228);
+
+      // Optional consonant noise burst for voiceless/fricative/stop consonants
+      if (m.c && /^(k|s|sh|t|ch|ts|h|f|p|z|j)$/.test(m.c)) {
+        const src = c.createBufferSource();
+        src.buffer = getNoiseBuffer(c);
+        const filt = c.createBiquadFilter();
+        filt.type = "bandpass";
+        filt.frequency.value = /^(s|sh|ts|ch|z|j)$/.test(m.c) ? 5200 : /^(k|t|p)$/.test(m.c) ? 2400 : 1700;
+        filt.Q.value = 2.2;
+        const ng = c.createGain();
+        const cDur = /^(s|sh|h|f)$/.test(m.c) ? 0.048 : 0.026;
+        ng.gain.setValueAtTime(0.001, t);
+        ng.gain.linearRampToValueAtTime(0.11, t + 0.006);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + cDur);
+        src.connect(filt); filt.connect(ng); ng.connect(c.destination);
+        src.start(t); src.stop(t + cDur + 0.01);
+      }
+
+      // Glottal voiced source through 3 parallel vocal-tract formant filters
+      const vStart = t + (m.c ? 0.024 : 0);
+      const vDur = Math.max(0.08, dur - (m.c ? 0.018 : 0));
+      const osc = c.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(pitch * (m.c && /^(g|d|b|z|j|r|m|n)$/.test(m.c) ? 0.92 : 1.0), vStart);
+      osc.frequency.linearRampToValueAtTime(pitch, vStart + 0.03);
+      osc.frequency.linearRampToValueAtTime(pitch * 0.96, vStart + vDur);
+
+      const env = c.createGain();
+      env.gain.setValueAtTime(0.0001, vStart);
+      env.gain.linearRampToValueAtTime(m.v === "n" ? 0.14 : 0.22, vStart + 0.018);
+      env.gain.setValueAtTime(m.v === "n" ? 0.12 : 0.19, vStart + vDur * 0.72);
+      env.gain.exponentialRampToValueAtTime(0.0001, vStart + vDur);
+
+      const startFm = m.glideI ? VOWEL_FORMANTS.i : (m.c === "w" ? VOWEL_FORMANTS.u : (m.c === "y" ? VOWEL_FORMANTS.i : fm));
+      const gains = [1.0, 0.72, 0.32];
+      const qs = [5.5, 6.5, 7.5];
+
+      fm.forEach((freq, fi) => {
+        const bp = c.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.Q.value = qs[fi];
+        bp.frequency.setValueAtTime(startFm[fi], vStart);
+        if (startFm[fi] !== freq) {
+          bp.frequency.exponentialRampToValueAtTime(freq, vStart + Math.min(0.055, vDur * 0.5));
+        }
+        const fg = c.createGain();
+        fg.gain.value = gains[fi];
+        osc.connect(bp);
+        bp.connect(fg);
+        fg.connect(env);
+      });
+
+      env.connect(c.destination);
+      osc.start(vStart);
+      osc.stop(vStart + vDur + 0.02);
+
+      t += dur + 0.018;
+      idx++;
+    });
+
+    const totalMs = Math.max(200, Math.round((t - c.currentTime) * 1000) + 60);
+    if (onDone) setTimeout(onDone, totalMs);
+    return true;
   }
 
   let activeSpkEl = null;
+  let currentUtterance = null;
+  let speakToken = 0;
+  let warnedNoJaVoice = false;
+
   function speakJP(text, triggerEl = null) {
     if (!text) return false;
+    // Always unlock AudioContext synchronously inside the user click gesture!
+    ensureCtx();
+
+    const myToken = ++speakToken;
     if (activeSpkEl) { activeSpkEl.classList.remove("speaking"); activeSpkEl = null; }
     if (triggerEl) {
       activeSpkEl = triggerEl;
       triggerEl.classList.add("speaking");
     }
+
+    const clearActive = () => {
+      if (triggerEl) triggerEl.classList.remove("speaking");
+      if (activeSpkEl === triggerEl) activeSpkEl = null;
+    };
+
+    const runFallback = (reason) => {
+      if (myToken !== speakToken) return;
+      if (!warnedNoJaVoice) {
+        warnedNoJaVoice = true;
+        showToast("🔊 系統未安裝日語語音包，已切換內建復古假名發音！（建議用 Edge 或安裝 Windows 日語語音享真人發音）");
+      }
+      synthKanaFallback(text, clearActive);
+    };
+
     if (!("speechSynthesis" in window)) {
-      if (triggerEl) setTimeout(() => triggerEl.classList.remove("speaking"), 450);
-      return false;
+      runFallback("unsupported");
+      return true;
     }
+
+    const jaVoice = pickJapaneseVoice();
+    // If voices finished loading and there is genuinely NO Japanese voice installed on the OS, use built-in kana synth immediately
+    if (voicesLoaded && !jaVoice) {
+      runFallback("no-ja-voice");
+      return true;
+    }
+
     try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "ja-JP";
-      const jaVoice = pickJapaneseVoice();
-      if (jaVoice) u.voice = jaVoice;
-      u.rate = 0.92;
-      const clearActive = () => {
-        if (triggerEl) triggerEl.classList.remove("speaking");
-        if (activeSpkEl === triggerEl) activeSpkEl = null;
+      const ss = window.speechSynthesis;
+      const needCancel = ss.speaking || ss.pending;
+      if (needCancel) ss.cancel();
+
+      const launch = () => {
+        if (myToken !== speakToken) return;
+        try { ss.resume(); } catch {}
+        const u = new SpeechSynthesisUtterance(text);
+        currentUtterance = u; // Prevent Chromium GC from silently killing utterance
+        u.lang = "ja-JP";
+        const v = pickJapaneseVoice();
+        if (v) u.voice = v;
+        u.rate = 0.92;
+        u.volume = 1.0;
+
+        let started = false;
+        let finished = false;
+        const watchdog = setTimeout(() => {
+          if (!started && !finished && myToken === speakToken) {
+            finished = true;
+            try { ss.cancel(); } catch {}
+            runFallback("timeout");
+          }
+        }, 850);
+
+        u.onstart = () => { started = true; clearTimeout(watchdog); };
+        u.onend = () => {
+          finished = true;
+          clearTimeout(watchdog);
+          if (currentUtterance === u) currentUtterance = null;
+          clearActive();
+        };
+        u.onerror = () => {
+          clearTimeout(watchdog);
+          if (currentUtterance === u) currentUtterance = null;
+          if (!started && !finished && myToken === speakToken) {
+            finished = true;
+            runFallback("error");
+          } else {
+            clearActive();
+          }
+        };
+
+        ss.speak(u);
       };
-      u.onend = clearActive;
-      u.onerror = clearActive;
-      setTimeout(clearActive, 4500);
-      window.speechSynthesis.speak(u);
+
+      // Avoid Chromium Windows bug where cancel() + immediate speak() silently drops the utterance
+      if (needCancel) setTimeout(launch, 60);
+      else launch();
       return true;
     } catch {
-      if (triggerEl) triggerEl.classList.remove("speaking");
-      return false;
+      runFallback("exception");
+      return true;
     }
   }
 
@@ -4381,38 +4615,40 @@ function attachRubySpeakers(root = document.body) {
 }
 
 // Capture-phase delegation: clicking any .jp-spk speaks Japanese WITHOUT triggering parent buttons/cards
+function findSpkTarget(e) {
+  const t = e && e.target;
+  const el = t && t.nodeType === 1 ? t : (t && t.parentElement ? t.parentElement : null);
+  return el && el.closest ? el.closest(".jp-spk") : null;
+}
+
 document.addEventListener("pointerdown", (e) => {
-  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  const spk = findSpkTarget(e);
   if (spk) { e.stopPropagation(); }
 }, true);
 
 document.addEventListener("mousedown", (e) => {
-  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  const spk = findSpkTarget(e);
   if (spk) { e.stopPropagation(); }
 }, true);
 
 document.addEventListener("click", (e) => {
-  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  const spk = findSpkTarget(e);
   if (!spk) return;
   e.preventDefault();
   e.stopPropagation();
   e.stopImmediatePropagation();
   const reading = spk.dataset.jpSpeak;
-  if (!SoundEngine.speakJP(reading, spk)) {
-    showToast(`🔊 ${reading}（此瀏覽器未啟用日語語音合成）`);
-  }
+  SoundEngine.speakJP(reading, spk);
 }, true);
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" && e.key !== " ") return;
-  const spk = e.target && e.target.closest ? e.target.closest(".jp-spk") : null;
+  const spk = findSpkTarget(e);
   if (!spk) return;
   e.preventDefault();
   e.stopPropagation();
   const reading = spk.dataset.jpSpeak;
-  if (!SoundEngine.speakJP(reading, spk)) {
-    showToast(`🔊 ${reading}（此瀏覽器未啟用日語語音合成）`);
-  }
+  SoundEngine.speakJP(reading, spk);
 }, true);
 
 // Automatically attach speaker buttons whenever dynamic UI panels/modals render
